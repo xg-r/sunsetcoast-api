@@ -2,6 +2,8 @@ package kr.sunsetcoast.controller.managementfee
 
 import kr.sunsetcoast.config.security.CurrentUser
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeExtrasRequestBody
+import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeHotWaterReceiptRequestBody
+import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeHotWaterRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeOverrideRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeePaymentRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeRoomChangeRequestBody
@@ -55,6 +57,16 @@ class ManagementFeeController(
         val fee = managementFeeService.replaceExtras(id, body.extras.map { it.toInput() })
         return ManagementFeeResponseBody.from(fee, managementFeeService.revenueOf(listOf(fee))[fee.id])
     }
+
+    @PutMapping("/{id}/hot-water", version = "1.0")
+    override fun changeHotWater(
+        @PathVariable id: Long,
+        @RequestBody body: ManagementFeeHotWaterRequestBody,
+    ): ManagementFeeResponseBody = withRevenue(listOf(managementFeeService.changeHotWater(id, body.amount, body.memo))).single()
+
+    @PostMapping("/hot-water/receipts", version = "1.0")
+    override fun markHotWaterReceived(@RequestBody body: ManagementFeeHotWaterReceiptRequestBody): List<ManagementFeeResponseBody> =
+        withRevenue(managementFeeService.markHotWaterReceived(body.ids, body.received, CurrentUser.get()?.userId))
 
     @PutMapping("/{id}", version = "1.0")
     override fun override(
