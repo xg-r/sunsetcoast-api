@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeExtrasRequestBody
+import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeHotWaterReceiptRequestBody
+import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeHotWaterRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeOverrideRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeePaymentRequestBody
 import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeRoomChangeRequestBody
@@ -60,6 +62,22 @@ interface ManagementFeeControllerDocs {
         @Parameter(description = "관리비 ID", example = "12") id: Long,
         body: ManagementFeeOverrideRequestBody,
     ): ManagementFeeResponseBody
+
+    @Operation(
+        summary = "풀빌라 온수 사용",
+        description = "손님이 현장에서 온수를 쓰고 현장에 낸 요금을 적는다. 이 돈은 우리가 현장에서 받는다 (지급액과 별개). " +
+            "풀빌라 객실(옮겼으면 옮긴 객실)만 적을 수 있다. amount를 null로 보내면 지운다. 받음으로 표시한 건은 받음을 먼저 취소해야 고칠 수 있다.",
+    )
+    fun changeHotWater(
+        @Parameter(description = "관리비 ID", example = "12") id: Long,
+        body: ManagementFeeHotWaterRequestBody,
+    ): ManagementFeeResponseBody
+
+    @Operation(
+        summary = "온수 요금 받음 표시",
+        description = "현장에서 온수 요금을 받았다고 표시한다 (received=false면 취소). 여러 건을 한꺼번에 처리한다. 온수 사용이 없는 건은 표시할 수 없다.",
+    )
+    fun markHotWaterReceived(body: ManagementFeeHotWaterReceiptRequestBody): List<ManagementFeeResponseBody>
 
     @Operation(
         summary = "관리비 확인 표시",

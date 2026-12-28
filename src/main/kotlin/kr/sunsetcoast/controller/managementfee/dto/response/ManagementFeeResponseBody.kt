@@ -79,6 +79,20 @@ data class ManagementFeeResponseBody(
     val verificationStatus: String,
     @field:Schema(description = "확인한 시각", nullable = true) val verifiedAt: String?,
     @field:Schema(description = "확인할 때의 지급액", nullable = true) val verifiedAmount: BigDecimal?,
+    @field:Schema(description = "온수 사용을 적을 수 있는 객실인지 (풀빌라만)", example = "true")
+    val hotWaterAvailable: Boolean,
+    @field:Schema(description = "온수 사용 요금. 손님이 현장에 내고 우리가 현장에서 받을 돈 (지급액과 별개). null이면 안 씀", nullable = true, example = "80000")
+    val hotWaterAmount: BigDecimal?,
+    @field:Schema(description = "온수 메모", nullable = true)
+    val hotWaterMemo: String?,
+    @field:Schema(
+        description = "온수 요금 받음 상태. NONE: 안 씀, UNRECEIVED: 받을 돈, RECEIVED: 받음",
+        allowableValues = ["NONE", "UNRECEIVED", "RECEIVED"],
+        example = "UNRECEIVED",
+    )
+    val hotWaterStatus: String,
+    @field:Schema(description = "온수 요금을 받음으로 표시한 시각", nullable = true, example = "2026-12-28T14:05:00")
+    val hotWaterReceivedAt: String?,
 ) {
     @Schema(description = "추가요금 한 건. 금액 = 단가 × 수량 × 박수")
     data class Extra(
@@ -131,6 +145,15 @@ data class ManagementFeeResponseBody(
             },
             verifiedAt = entity.verifiedAt?.withNano(0)?.toString(),
             verifiedAmount = entity.verifiedAmount,
+            hotWaterAvailable = entity.hotWaterAvailable,
+            hotWaterAmount = entity.hotWaterAmount,
+            hotWaterMemo = entity.hotWaterMemo,
+            hotWaterStatus = when {
+                entity.hotWaterAmount == null -> "NONE"
+                entity.hotWaterReceived -> "RECEIVED"
+                else -> "UNRECEIVED"
+            },
+            hotWaterReceivedAt = entity.hotWaterReceivedAt?.withNano(0)?.toString(),
         )
 
         private fun paymentStatus(entity: ManagementFeeEntity): String = when {

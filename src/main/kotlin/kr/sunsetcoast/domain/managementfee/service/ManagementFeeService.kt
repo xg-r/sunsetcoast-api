@@ -114,6 +114,33 @@ class ManagementFeeService(
         return fee
     }
 
+    /** 풀빌라 온수 사용 요금을 적는다. amount가 null이면 지운다 */
+    @Transactional
+    fun changeHotWater(feeId: Long, amount: BigDecimal?, memo: String?): ManagementFeeEntity {
+        val fee = managementFeeRepository.findById(feeId)
+            .orElseThrow { IllegalArgumentException("관리비를 찾을 수 없습니다: $feeId") }
+        fee.changeHotWater(amount, memo)
+        logger.info { "management fee hot water id=$feeId amount=$amount" }
+        return fee
+    }
+
+    /** 현장에서 온수 요금을 받았다고 표시하거나 취소한다. 여러 건을 한꺼번에 처리한다 */
+    @Transactional
+    fun markHotWaterReceived(feeIds: Collection<Long>, received: Boolean, userId: Long?): List<ManagementFeeEntity> {
+        require(feeIds.isNotEmpty()) { "관리비를 선택해 주세요." }
+        val fees = managementFeeRepository.findAllById(feeIds.toSet())
+        val missing = feeIds.toSet() - fees.map { it.id!! }.toSet()
+        require(missing.isEmpty()) { "관리비를 찾을 수 없습니다: ${missing.joinToString()}" }
+        fees.forEach { fee ->
+            when {
+                received && !fee.hotWaterReceived -> fee.markHotWaterReceived(userId)
+                !received && fee.hotWaterReceived -> fee.unmarkHotWaterReceived()
+            }
+        }
+        logger.info { "management fee hot water received=$received ids=${fees.map { it.id }} by=$userId" }
+        return fees
+    }
+
     /** 관리자가 금액을 고친다. amount가 null이면 수정을 취소하고 자동 계산값으로 돌아간다. */
     @Transactional
     fun override(feeId: Long, amount: BigDecimal?, reason: String?): ManagementFeeEntity {

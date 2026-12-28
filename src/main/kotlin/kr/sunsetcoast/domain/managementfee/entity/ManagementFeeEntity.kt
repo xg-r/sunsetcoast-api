@@ -97,6 +97,20 @@ class ManagementFeeEntity(
     @Column(name = "verified_by")
     var verifiedBy: Long? = null,
 
+    /** 풀빌라 온수 사용 요금. 손님이 현장에 내고 우리가 현장에서 받는다 (지급액과 별개). null이면 온수 안 씀 */
+    @Column(name = "hot_water_amount", precision = 15, scale = 2)
+    var hotWaterAmount: BigDecimal? = null,
+
+    @Column(name = "hot_water_memo")
+    var hotWaterMemo: String? = null,
+
+    /** 현장에서 온수 요금을 받은 시각. null이면 아직 못 받음 */
+    @Column(name = "hot_water_received_at")
+    var hotWaterReceivedAt: LocalDateTime? = null,
+
+    @Column(name = "hot_water_received_by")
+    var hotWaterReceivedBy: Long? = null,
+
     @Column(name = "created_at", nullable = false)
     val createdAt: LocalDateTime = LocalDateTime.now(),
 
@@ -230,11 +244,52 @@ class ManagementFeeEntity(
         updatedAt = LocalDateTime.now()
     }
 
+    /** 실제로 묵은 객실 (옮겼으면 옮긴 객실) */
+    val stayedRoom: RoomEntity get() = movedRoom ?: room
+
+    /** 온수 사용을 적을 수 있는 객실인지 (풀빌라만) */
+    val hotWaterAvailable: Boolean get() = stayedRoom.type == HOT_WATER_ROOM_TYPE
+
+    val hotWaterReceived: Boolean get() = hotWaterReceivedAt != null
+
+    /** 온수 사용 요금을 적는다. amount가 null이면 온수 안 씀으로 지운다. 받은 뒤에는 받음을 취소해야 고칠 수 있다 */
+    fun changeHotWater(amount: BigDecimal?, memo: String?) {
+        check(!hotWaterReceived) { "온수 요금을 받은 관리비는 고칠 수 없습니다. '받음'을 취소한 뒤 고쳐 주세요." }
+        if (amount == null) {
+            hotWaterAmount = null
+            hotWaterMemo = null
+        } else {
+            require(hotWaterAvailable) { "온수 사용은 풀빌라 객실에만 적을 수 있습니다: ${stayedRoom.name}" }
+            require(amount.signum() > 0) { "온수 요금은 0원보다 커야 합니다: $amount" }
+            hotWaterAmount = amount
+            hotWaterMemo = memo?.trim()?.ifEmpty { null }
+        }
+        updatedAt = LocalDateTime.now()
+    }
+
+    fun markHotWaterReceived(userId: Long?) {
+        requireNotNull(hotWaterAmount) { "온수 사용이 없는 관리비는 받음으로 표시할 수 없습니다: $id" }
+        hotWaterReceivedAt = LocalDateTime.now()
+        hotWaterReceivedBy = userId
+        updatedAt = LocalDateTime.now()
+    }
+
+    fun unmarkHotWaterReceived() {
+        hotWaterReceivedAt = null
+        hotWaterReceivedBy = null
+        updatedAt = LocalDateTime.now()
+    }
+
     fun clearOverride() {
         check(!paid) { "입금 완료된 관리비는 금액을 고칠 수 없습니다. 입금 완료를 취소한 뒤 고쳐 주세요." }
         overrideAmount = null
         overrideReason = null
         overriddenAt = null
         updatedAt = LocalDateTime.now()
+    }
+
+    companion object {
+        /** 온수 사용을 적을 수 있는 객실 유형 (rooms.type) */
+        const val HOT_WATER_ROOM_TYPE = "POOL_VILLA"
     }
 }
