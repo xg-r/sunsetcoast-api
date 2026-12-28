@@ -10,6 +10,7 @@ import kr.sunsetcoast.controller.managementfee.dto.response.ManagementFeeRespons
 import kr.sunsetcoast.controller.managementfee.dto.response.MonthlyManagementFeeResponseBody
 import kr.sunsetcoast.controller.managementfee.dto.response.PaidManagementFeeSummaryResponseBody
 import kr.sunsetcoast.controller.staycalendar.dto.response.RecalculateResponseBody
+import kr.sunsetcoast.domain.managementfee.entity.ManagementFeeEntity
 import kr.sunsetcoast.domain.managementfee.service.ManagementFeeService
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.web.bind.annotation.GetMapping
@@ -59,13 +60,11 @@ class ManagementFeeController(
     override fun override(
         @PathVariable id: Long,
         @RequestBody body: ManagementFeeOverrideRequestBody,
-    ): ManagementFeeResponseBody =
-        ManagementFeeResponseBody.from(managementFeeService.override(id, body.amount, body.reason))
+    ): ManagementFeeResponseBody = withRevenue(listOf(managementFeeService.override(id, body.amount, body.reason))).single()
 
     @PostMapping("/verifications", version = "1.0")
     override fun markVerified(@RequestBody body: ManagementFeeVerificationRequestBody): List<ManagementFeeResponseBody> =
-        managementFeeService.markVerified(body.ids, body.verified, CurrentUser.get()?.userId)
-            .map { ManagementFeeResponseBody.from(it) }
+        withRevenue(managementFeeService.markVerified(body.ids, body.verified, CurrentUser.get()?.userId))
 
     @GetMapping("/paid-summary", version = "1.0")
     override fun getPaidSummary(
@@ -80,10 +79,15 @@ class ManagementFeeController(
 
     @PostMapping("/payments", version = "1.0")
     override fun markPayments(@RequestBody body: ManagementFeePaymentRequestBody): List<ManagementFeeResponseBody> =
-        managementFeeService.markPayments(body.ids, body.paid, CurrentUser.get()?.userId)
-            .map { ManagementFeeResponseBody.from(it) }
+        withRevenue(managementFeeService.markPayments(body.ids, body.paid, CurrentUser.get()?.userId))
 
     @PostMapping("/recalculate", version = "1.0")
     override fun recalculate(): RecalculateResponseBody =
         RecalculateResponseBody(reservations = managementFeeService.recalculateAll())
+
+    /** 목록과 같은 모양으로 돌려준다: 매출(grossAmount·netAmount)을 빼면 화면이 응답으로 줄을 바꿀 때 매출이 사라진다 */
+    private fun withRevenue(fees: List<ManagementFeeEntity>): List<ManagementFeeResponseBody> {
+        val revenue = managementFeeService.revenueOf(fees)
+        return fees.map { ManagementFeeResponseBody.from(it, revenue[it.id]) }
+    }
 }
