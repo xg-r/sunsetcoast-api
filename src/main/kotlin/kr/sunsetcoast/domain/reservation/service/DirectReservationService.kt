@@ -5,6 +5,7 @@ import kr.sunsetcoast.domain.businessowner.vo.OwnershipType
 import kr.sunsetcoast.domain.managementfee.repository.ManagementFeeRateRepository
 import kr.sunsetcoast.domain.managementfee.repository.ManagementFeeRepository
 import kr.sunsetcoast.domain.managementfee.service.ManagementFeeService
+import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraInput
 import kr.sunsetcoast.domain.reservation.entity.ReservationEntity
 import kr.sunsetcoast.domain.reservation.entity.ReservationRoomEntity
 import kr.sunsetcoast.domain.reservation.repository.ReservationRepository
@@ -30,6 +31,7 @@ import kr.sunsetcoast.domain.staycalendar.vo.WeekendPolicy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -46,7 +48,7 @@ class ReservationConflictException(val conflicts: List<DirectReservationService.
 /**
  * 직접 예약 입력 (RESERVATION-01). 전화·현장 예약은 플랫폼 파일에 나오지 않아 관리자가 입력한다.
  *
- * OTA 예약과 같은 구조로 저장한다: 예약 + 예약 객실 + 1박·객실마다 정산 행(수수료 0, 업로드 배치 없음).
+ * OTA 예약과 같은 구조로 저장한다: 예약 + 예약 객실 + 1박·객실마다 정산 행(업로드 배치 없음, 수수료는 입력한 금액).
  * 그래서 예약 내역·관리비·채널 분석에 그대로 반영된다.
  */
 @Service
@@ -84,6 +86,10 @@ class DirectReservationService(
          * (현장 결제라 관리비를 주지 않는 경우 등). 입금 상태는 바꾸지 않는다 (미입금 그대로).
          */
         val managementFees: Map<Long, BigDecimal>? = null,
+        /** 객실별 추가요금 (숙박비와 함께 받은 바베큐·추가인원 등). null이면 그대로 두고, 아니면 통째로 바꾼다 */
+        val extras: Map<Long, List<ManagementFeeExtraInput>>? = null,
+        /** 카드·플랫폼 수수료 (예약 전체). 1박·객실마다 금액 비율로 나눈다 */
+        val commission: BigDecimal = BigDecimal.ZERO,
     )
 
     data class Conflict(
@@ -185,6 +191,7 @@ class DirectReservationService(
 
     /**
      * 예약 취소. 1박 행을 지우고, 받은 취소수수료(환불하지 않은 금액)가 있으면 취소수수료 행을 남긴다.
+     * 추가요금도 지운다 (이미 현장에 이체한 몫은 남긴다).
      */
     @Transactional
     fun cancel(id: Long, cancellationFee: BigDecimal, cancelledOn: LocalDate): ReservationEntity {
@@ -213,6 +220,7 @@ class DirectReservationService(
         reservation.applyTotals(cancellationFee, BigDecimal.ZERO, cancellationFee)
         reservation.applyStay(reservation.checkInDate, reservation.nights, ReservationStatus.CANCELLED)
         refresh(reservation)
+        managementFeeRepository.findByReservationIdIn(listOf(id)).forEach { it.clearExtrasOnCancel() }
         logger.info { "direct reservation cancelled id=$id fee=$cancellationFee" }
         return reservation
     }
@@ -238,8 +246,12 @@ class DirectReservationService(
 
         val prices = command.nightlyPrices.sortedWith(compareBy({ it.date }, { command.roomIds.indexOf(it.roomId) }))
         val discounts = AmountSplitter.split(command.discount, prices.map { it.amount })
+        val commissions = AmountSplitter.split(command.commission, prices.map { it.amount })
+        val gross = prices.fold(BigDecimal.ZERO) { sum, p -> sum + p.amount }
+        val commissionRate =
+            if (gross.signum() == 0) BigDecimal.ZERO else command.commission.multiply(BigDecimal(100)).divide(gross, 2, RoundingMode.HALF_UP)
         val roomsById = rooms.associateBy { it.id }
-        prices.zip(discounts).forEach { (price, discount) ->
+        prices.forEachIndexed { i, price ->
             settlementLineRepository.save(
                 SettlementLineEntity.create(
                     reservation = reservation,
@@ -251,17 +263,17 @@ class DirectReservationService(
                     settledOn = null,
                     amounts = SettlementAmounts(
                         gross = price.amount,
-                        partnerDiscount = discount,
-                        commissionRate = BigDecimal.ZERO,
-                        net = price.amount - discount,
+                        partnerDiscount = discounts[i],
+                        commissionRate = commissionRate,
+                        commission = commissions[i],
+                        net = price.amount - discounts[i] - commissions[i],
                     ),
                     splitEstimated = false,
                 )
             )
         }
 
-        val gross = prices.fold(BigDecimal.ZERO) { sum, p -> sum + p.amount }
-        reservation.applyTotals(gross, BigDecimal.ZERO, gross - command.discount)
+        reservation.applyTotals(gross, command.commission, gross - command.discount - command.commission)
         reservation.applyStay(command.checkInDate, command.nights, ReservationStatus.CONFIRMED)
         reservation.guestCount = command.guestCount
         reservation.paymentMethod = command.paymentMethod
@@ -270,6 +282,7 @@ class DirectReservationService(
         reservation.paymentReceiver = if (isOwnerPaid(rooms)) PaymentReceiver.OWNER else PaymentReceiver.US
         refresh(reservation)
         command.managementFees?.let { applyManagementFees(reservation, it) }
+        command.extras?.let { applyExtras(reservation, it) }
     }
 
     /** 객실별 관리비 기본값: 입실일에 적용되는 단가 */
@@ -294,6 +307,21 @@ class DirectReservationService(
         }
     }
 
+    /** 추가요금을 관리비 행(예약 × 객실)에 적는다. 목록에 없는 객실의 추가요금은 지운다 */
+    private fun applyExtras(reservation: ReservationEntity, extras: Map<Long, List<ManagementFeeExtraInput>>) {
+        require(reservation.paymentReceiver == PaymentReceiver.US || extras.values.all { it.isEmpty() }) {
+            "소유주 계좌로 입금되는 예약에는 추가요금을 적을 수 없습니다."
+        }
+        managementFeeRepository.flush()
+        val fees = managementFeeRepository.findByReservationIdIn(listOf(reservation.id!!)).associateBy { it.room.id!! }
+        val unknown = extras.keys - fees.keys
+        require(unknown.isEmpty()) { "이 예약에 없는 객실의 추가요금입니다: ${unknown.joinToString()}" }
+        fees.forEach { (roomId, fee) ->
+            val inputs = extras[roomId].orEmpty()
+            if (inputs.isNotEmpty() || fee.extras.isNotEmpty()) fee.replaceExtras(inputs)
+        }
+    }
+
     private fun refresh(reservation: ReservationEntity) {
         settlementLineRepository.flush()
         stayCalendarService.refresh(listOf(reservation))
@@ -314,6 +342,9 @@ class DirectReservationService(
         require(command.nightlyPrices.all { it.amount.signum() >= 0 }) { "금액은 0원 이상이어야 합니다." }
         val total = command.nightlyPrices.fold(BigDecimal.ZERO) { sum, p -> sum + p.amount }
         require(command.discount.signum() >= 0 && command.discount <= total) { "할인은 0원 이상, 숙박 금액 합계 이하여야 합니다." }
+        require(command.commission.signum() >= 0 && command.commission <= total - command.discount) {
+            "수수료는 0원 이상, 할인을 뺀 숙박 금액 이하여야 합니다."
+        }
 
         if (!command.allowOverlap) {
             val conflicts = findConflicts(rooms, command.checkInDate, command.nights, excludeReservationId)

@@ -16,11 +16,11 @@ data class RevenueComparisonResponseBody(
     @field:Schema(nullable = true) val comparableNetChange: BigDecimal?,
 ) {
     data class Totals(
-        @field:Schema(description = "매출 (판매가, 취소수수료 포함)") val gross: BigDecimal,
+        @field:Schema(description = "매출 (판매가, 취소수수료·우리 몫 추가요금 포함)") val gross: BigDecimal,
         @field:Schema(description = "정산액 (수수료·할인 뺀 금액)") val net: BigDecimal,
         @field:Schema(description = "객실·박 수") val roomNights: Long,
         val cancellationFees: BigDecimal,
-        @field:Schema(description = "객실 1박 평균 판매가 (취소수수료 제외)", nullable = true) val adr: BigDecimal?,
+        @field:Schema(description = "객실 1박 평균 판매가 (취소수수료·추가요금 제외)", nullable = true) val adr: BigDecimal?,
         @field:Schema(description = "플랫폼 → 매출") val byPlatform: Map<String, BigDecimal>,
     )
 

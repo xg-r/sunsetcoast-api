@@ -5,6 +5,7 @@ import java.math.BigDecimal
 /**
  * 추가요금 입력 한 건.
  * @param unitPrice 생략하면 항목의 기본 단가 (기타는 필수)
+ * @param settleTo 정산 대상 (현장 사장님 / 우리)
  * @param nights 1박 단위 요금(추가인원)의 박수. 생략하면 예약 박수
  */
 data class ManagementFeeExtraInput(
@@ -13,6 +14,7 @@ data class ManagementFeeExtraInput(
     val unitPrice: BigDecimal? = null,
     val nights: Int? = null,
     val memo: String? = null,
+    val settleTo: ManagementFeeExtraSettleTo = ManagementFeeExtraSettleTo.SITE,
 ) {
     data class Resolved(val unitPrice: BigDecimal, val nights: Int?, val amount: BigDecimal)
 

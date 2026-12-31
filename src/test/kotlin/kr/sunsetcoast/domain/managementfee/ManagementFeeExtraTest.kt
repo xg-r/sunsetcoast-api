@@ -10,6 +10,7 @@ import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraInput
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraItem.BBQ
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraItem.EXTRA_PERSON
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraItem.OTHER
+import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraSettleTo.US
 import kr.sunsetcoast.domain.reservation.entity.ReservationEntity
 import kr.sunsetcoast.domain.room.entity.RoomEntity
 import org.mockito.Mockito.mock
@@ -76,6 +77,43 @@ class ManagementFeeExtraTest : FunSpec({
         fee.amountChangedAfterVerification shouldBe true
         fee.verify(userId = 1)
         fee.amountChangedAfterVerification shouldBe false
+    }
+
+    test("우리 몫 추가요금은 현장 지급액에 넣지 않는다") {
+        val fee = fee(30_000)
+        fee.replaceExtras(
+            listOf(ManagementFeeExtraInput(BBQ, 1), ManagementFeeExtraInput(OTHER, 1, BigDecimal(50_000), memo = "레이트 체크아웃", settleTo = US)),
+        )
+        fee.extraAmount shouldBeEqualComparingTo BigDecimal(30_000)
+        fee.ourExtraAmount shouldBeEqualComparingTo BigDecimal(50_000)
+        fee.payableAmount shouldBeEqualComparingTo BigDecimal(60_000)
+    }
+
+    test("입금 완료 뒤에도 현장 몫이 그대로면 저장할 수 있고, 우리 몫은 바꿀 수 있다") {
+        val fee = fee(30_000, nights = 2)
+        fee.replaceExtras(listOf(ManagementFeeExtraInput(EXTRA_PERSON, 1)))
+        fee.markPaid(userId = 1)
+        fee.replaceExtras(
+            listOf(
+                ManagementFeeExtraInput(EXTRA_PERSON, 1, unitPrice = BigDecimal("20000.00"), nights = 2),
+                ManagementFeeExtraInput(BBQ, 1, settleTo = US),
+            )
+        )
+        fee.ourExtraAmount shouldBeEqualComparingTo BigDecimal(30_000)
+        fee.amountChangedAfterPayment shouldBe false
+        shouldThrow<IllegalStateException> { fee.replaceExtras(listOf(ManagementFeeExtraInput(EXTRA_PERSON, 1, settleTo = US))) }
+    }
+
+    test("예약 취소: 추가요금을 지우되 이미 현장에 이체한 몫은 남긴다") {
+        val inputs = listOf(ManagementFeeExtraInput(BBQ, 1), ManagementFeeExtraInput(BBQ, 1, settleTo = US))
+        val unpaid = fee(30_000).apply { replaceExtras(inputs) }
+        unpaid.clearExtrasOnCancel()
+        unpaid.extras.size shouldBe 0
+
+        val paid = fee(30_000).apply { replaceExtras(inputs); markPaid(userId = 1) }
+        paid.clearExtrasOnCancel()
+        paid.extraAmount shouldBeEqualComparingTo BigDecimal(30_000)
+        paid.ourExtraAmount shouldBeEqualComparingTo BigDecimal.ZERO
     }
 
     test("잘못된 입력") {

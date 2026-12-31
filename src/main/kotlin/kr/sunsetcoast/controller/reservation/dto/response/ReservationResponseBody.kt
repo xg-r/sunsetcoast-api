@@ -2,6 +2,7 @@ package kr.sunsetcoast.controller.reservation.dto.response
 
 import io.swagger.v3.oas.annotations.media.Schema
 import kr.sunsetcoast.domain.reservation.entity.ReservationEntity
+import kr.sunsetcoast.domain.reservation.vo.ExtraTotals
 import kr.sunsetcoast.domain.reservation.vo.ReservationSummary
 import kr.sunsetcoast.domain.reservation.vo.RoomChange
 import kr.sunsetcoast.domain.room.entity.RoomEntity
@@ -44,14 +45,18 @@ data class ReservationResponseBody(
     val peakSeason: Boolean?,
     @field:Schema(description = "CONFIRMED: 투숙, CANCELLED: 취소", allowableValues = ["CONFIRMED", "CANCELLED"])
     val status: String,
-    @field:Schema(description = "매출 합계 (현장 객실 변경 차액 포함)", example = "250000")
+    @field:Schema(description = "매출 합계 (현장 객실 변경 차액·우리 몫 추가요금 포함)", example = "250000")
     val grossAmount: BigDecimal?,
     @field:Schema(description = "수수료 합계", example = "37500")
     val commissionAmount: BigDecimal?,
-    @field:Schema(description = "정산금액(입금액) 합계 (현장 객실 변경 차액 포함)", example = "212500")
+    @field:Schema(description = "정산금액(입금액) 합계 (현장 객실 변경 차액·우리 몫 추가요금 포함)", example = "212500")
     val netAmount: BigDecimal?,
     @field:Schema(description = "현장 객실 변경 차액 합계. 슈퍼어드민이 아니거나 없으면 null", nullable = true, example = "120000")
     val roomChangeDifference: BigDecimal?,
+    @field:Schema(description = "함께 받아 현장에 넘겨 줄 추가요금 합계 (매출·정산금액에 없음). 슈퍼어드민이 아니면 null", nullable = true, example = "30000")
+    val siteExtraAmount: BigDecimal?,
+    @field:Schema(description = "우리 몫 추가요금 합계 (매출·정산금액에 포함). 슈퍼어드민이 아니면 null", nullable = true, example = "0")
+    val ourExtraAmount: BigDecimal?,
     @field:Schema(description = "현장 관리비 (객실 합계, 수정 금액 반영). 계산 전이거나 슈퍼어드민이 아니면 null", nullable = true, example = "30000")
     val managementFee: BigDecimal?,
     @field:Schema(description = "US: 우리 입금, OWNER: 외부 소유주 계좌로 직접 입금 (매출 제외)", allowableValues = ["US", "OWNER"])
@@ -81,7 +86,7 @@ data class ReservationResponseBody(
     companion object {
         /** @param includeAmounts 매출·정산금액·관리비는 슈퍼어드민만 본다 (아니면 null) */
         fun from(summary: ReservationSummary, includeAmounts: Boolean) =
-            of(summary.reservation, summary.rooms, summary.baseDate, summary.managementFee.takeIf { includeAmounts }, includeAmounts, summary.roomChanges)
+            of(summary.reservation, summary.rooms, summary.baseDate, summary.managementFee.takeIf { includeAmounts }, includeAmounts, summary.roomChanges, summary.extras)
 
         fun of(
             r: ReservationEntity,
@@ -90,10 +95,11 @@ data class ReservationResponseBody(
             managementFee: BigDecimal?,
             includeAmounts: Boolean,
             roomChanges: List<RoomChange> = emptyList(),
+            extras: ExtraTotals = ExtraTotals.ZERO,
         ): ReservationResponseBody {
             // 현장 객실 변경 차액은 우리 계좌로 받은 매출 (수수료 없음)
             val difference = roomChanges.mapNotNull { it.difference }.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add)
-            val extra = difference ?: BigDecimal.ZERO
+            val extra = (difference ?: BigDecimal.ZERO) + extras.ours
             return ReservationResponseBody(
             id = r.id!!,
             source = r.source.name,
@@ -118,6 +124,8 @@ data class ReservationResponseBody(
             commissionAmount = r.commissionAmount.takeIf { includeAmounts },
             netAmount = (r.netAmount + extra).takeIf { includeAmounts },
             roomChangeDifference = difference.takeIf { includeAmounts },
+            siteExtraAmount = extras.site.takeIf { includeAmounts },
+            ourExtraAmount = extras.ours.takeIf { includeAmounts },
             managementFee = managementFee,
             paymentReceiver = r.paymentReceiver.name,
             guestCount = r.guestCount,

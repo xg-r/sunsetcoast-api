@@ -4,6 +4,7 @@ import kr.sunsetcoast.domain.importbatch.repository.ImportBatchRepository
 import kr.sunsetcoast.domain.managementfee.repository.ManagementFeeRepository
 import kr.sunsetcoast.domain.reservation.repository.ReservationRepository
 import kr.sunsetcoast.domain.reservation.repository.ReservationRoomRepository
+import kr.sunsetcoast.domain.reservation.vo.ExtraTotals
 import kr.sunsetcoast.domain.reservation.vo.ReservationDetail
 import kr.sunsetcoast.domain.reservation.vo.ReservationSummary
 import kr.sunsetcoast.domain.reservation.vo.RoomChange
@@ -50,6 +51,7 @@ class ReservationQueryService(
                     it.checkInDate ?: revenueDates[it.id],
                     fees[it.id],
                     RoomChange.of(feeRows[it.id].orEmpty()),
+                    ExtraTotals.of(feeRows[it.id].orEmpty()),
                 )
             }
             .sortedWith(compareBy<ReservationSummary> { it.baseDate }.thenBy { it.reservation.room.id }.thenBy { it.reservation.id })

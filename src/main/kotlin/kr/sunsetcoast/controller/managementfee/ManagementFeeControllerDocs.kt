@@ -44,9 +44,10 @@ interface ManagementFeeControllerDocs {
 
     @Operation(
         summary = "관리비 추가요금 저장",
-        description = "손님이 현장에 낼 추가요금(바베큐, 추가인원 등)을 숙박비와 함께 우리 계좌로 보낸 경우, 관리비와 함께 현장에 이체할 금액으로 적는다. " +
+        description = "손님이 추가요금(바베큐, 추가인원 등)을 숙박비와 함께 우리 계좌로 보낸 경우 적는다. " +
+            "settleTo=SITE는 관리비와 함께 현장에 이체하고, US는 우리 매출에 더한다. " +
             "보낸 목록으로 통째로 바꾸고 빈 목록이면 모두 지운다. 금액 = 단가 × 수량 × 박수(추가인원만, 생략하면 예약 박수). " +
-            "지급액(payableAmount) = 관리비 + 추가요금이 되어, 확인한 뒤 바꾸면 '다시 확인'이 된다. 입금 완료된 관리비는 바꿀 수 없다.",
+            "지급액(payableAmount) = 관리비 + 현장 몫 추가요금이 되어, 확인한 뒤 바꾸면 '다시 확인'이 된다. 입금 완료된 관리비는 현장 몫을 바꿀 수 없다.",
     )
     fun replaceExtras(
         @Parameter(description = "관리비 ID", example = "12") id: Long,

@@ -17,7 +17,20 @@ data class ReservationSummary(
     val managementFee: BigDecimal?,
     /** 현장 객실 변경 (관리비 화면에서 입력) */
     val roomChanges: List<RoomChange> = emptyList(),
+    val extras: ExtraTotals = ExtraTotals.ZERO,
 )
+
+/** 숙박비와 함께 받은 추가요금 합계. site: 현장에 넘겨 줄 돈, ours: 우리 매출 */
+data class ExtraTotals(val site: BigDecimal, val ours: BigDecimal) {
+    companion object {
+        val ZERO = ExtraTotals(BigDecimal.ZERO, BigDecimal.ZERO)
+
+        fun of(fees: Collection<ManagementFeeEntity>) = ExtraTotals(
+            site = fees.fold(BigDecimal.ZERO) { sum, f -> sum + f.extraAmount },
+            ours = fees.fold(BigDecimal.ZERO) { sum, f -> sum + f.ourExtraAmount },
+        )
+    }
+}
 
 /** 현장에서 방을 옮긴 기록. difference: 받은 차액 (매출에 더함) */
 data class RoomChange(val from: RoomEntity, val to: RoomEntity, val difference: BigDecimal?, val memo: String?) {
