@@ -17,6 +17,7 @@ import jakarta.persistence.UniqueConstraint
 import kr.sunsetcoast.domain.managementfee.vo.FeeDecision
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeBasis
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraInput
+import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraSettleTo
 import org.hibernate.annotations.BatchSize
 import kr.sunsetcoast.domain.reservation.entity.ReservationEntity
 import kr.sunsetcoast.domain.room.entity.RoomEntity
@@ -121,7 +122,7 @@ class ManagementFeeEntity(
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null,
 ) {
-    /** 관리비와 함께 현장에 넘겨 줄 추가요금 (바베큐, 추가인원 등) */
+    /** 손님에게 숙박비와 함께 받은 추가요금 (바베큐, 추가인원 등). 현장 몫과 우리 몫이 섞여 있다 */
     // 응답마다 쓰고 open-in-view가 꺼져 있어 바로 읽는다. 여러 관리비는 BatchSize로 한 번에
     @OneToMany(mappedBy = "fee", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
     @BatchSize(size = 200)
@@ -130,10 +131,16 @@ class ManagementFeeEntity(
     /** 관리비 (수정 금액이 있으면 수정 금액). 추가요금은 빠져 있다 */
     val amount: BigDecimal get() = overrideAmount ?: calculatedAmount
 
-    /** 추가요금 합계 */
-    val extraAmount: BigDecimal get() = extras.fold(BigDecimal.ZERO) { sum, e -> sum + e.amount }
+    /** 현장에 넘겨 줄 추가요금 합계 */
+    val extraAmount: BigDecimal get() = extraTotal(ManagementFeeExtraSettleTo.SITE)
 
-    /** 현장에 이체할 금액 = 관리비 + 추가요금. 입금 완료·확인은 이 금액으로 한다 */
+    /** 우리 몫 추가요금 합계. 매출에 더하고 현장에 이체하지 않는다 */
+    val ourExtraAmount: BigDecimal get() = extraTotal(ManagementFeeExtraSettleTo.US)
+
+    private fun extraTotal(to: ManagementFeeExtraSettleTo) =
+        extras.filter { it.settleTo == to }.fold(BigDecimal.ZERO) { sum, e -> sum + e.amount }
+
+    /** 현장에 이체할 금액 = 관리비 + 현장 몫 추가요금. 입금 완료·확인은 이 금액으로 한다 */
     val payableAmount: BigDecimal get() = amount + extraAmount
 
     val paid: Boolean get() = paidAt != null
@@ -196,9 +203,10 @@ class ManagementFeeEntity(
     /**
      * 추가요금을 통째로 바꾼다 (화면에서 목록을 편집해 저장). 빈 목록이면 모두 지운다.
      * 박수를 따로 주지 않은 1박 단위 요금은 예약 박수로 계산한다.
+     * 입금 완료 뒤에는 현장 몫을 바꿀 수 없다 (우리 몫은 이체한 돈과 상관없어 바꿀 수 있다).
      */
     fun replaceExtras(inputs: List<ManagementFeeExtraInput>) {
-        check(!paid) { "입금 완료된 관리비는 추가요금을 고칠 수 없습니다. 입금 완료를 취소한 뒤 고쳐 주세요." }
+        check(!paid || sameSiteExtras(inputs)) { "입금 완료된 관리비는 추가요금을 고칠 수 없습니다. 입금 완료를 취소한 뒤 고쳐 주세요." }
         extras.clear()
         inputs.forEach { input ->
             val line = input.resolve(defaultNights = reservation.nights)
@@ -206,6 +214,7 @@ class ManagementFeeEntity(
                 ManagementFeeExtraEntity(
                     fee = this,
                     item = input.item,
+                    settleTo = input.settleTo,
                     unitPrice = line.unitPrice,
                     quantity = input.quantity,
                     nights = line.nights,
@@ -214,6 +223,24 @@ class ManagementFeeEntity(
                 )
             )
         }
+        updatedAt = LocalDateTime.now()
+    }
+
+    private fun sameSiteExtras(inputs: List<ManagementFeeExtraInput>): Boolean {
+        fun key(item: Any, price: BigDecimal, quantity: Int, nights: Int?, memo: String?) =
+            listOf(item, price.stripTrailingZeros(), quantity, nights, memo)
+        val now = extras.filter { it.settleTo == ManagementFeeExtraSettleTo.SITE }
+            .map { key(it.item, it.unitPrice, it.quantity, it.nights, it.memo) }
+        val next = inputs.filter { it.settleTo == ManagementFeeExtraSettleTo.SITE }.map {
+            val line = it.resolve(defaultNights = reservation.nights)
+            key(it.item, line.unitPrice, it.quantity, line.nights, it.memo?.trim()?.ifEmpty { null })
+        }
+        return now.groupingBy { it }.eachCount() == next.groupingBy { it }.eachCount()
+    }
+
+    /** 예약이 취소돼 추가요금도 돌려줬다. 이미 현장에 이체한 몫은 기록으로 남긴다 */
+    fun clearExtrasOnCancel() {
+        extras.removeIf { !paid || it.settleTo == ManagementFeeExtraSettleTo.US }
         updatedAt = LocalDateTime.now()
     }
 

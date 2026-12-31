@@ -3,6 +3,7 @@ package kr.sunsetcoast.controller.managementfee.dto.request
 import io.swagger.v3.oas.annotations.media.Schema
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraInput
 import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraItem
+import kr.sunsetcoast.domain.managementfee.vo.ManagementFeeExtraSettleTo
 import java.math.BigDecimal
 
 @Schema(description = "관리비 추가요금. 보낸 목록으로 통째로 바꾼다 (빈 목록이면 모두 지움)")
@@ -20,11 +21,13 @@ data class ManagementFeeExtrasRequestBody(
         val nights: Int? = null,
         @field:Schema(description = "메모 (기타는 필수)", nullable = true, example = "숯 추가")
         val memo: String? = null,
+        @field:Schema(description = "정산 대상. SITE: 현장 사장님 (관리비와 같이 이체), US: 우리 (매출에 포함)", example = "SITE")
+        val settleTo: ManagementFeeExtraSettleTo = ManagementFeeExtraSettleTo.SITE,
     ) {
         fun toInput(): ManagementFeeExtraInput {
             val type = runCatching { ManagementFeeExtraItem.valueOf(item) }.getOrNull()
                 ?: throw IllegalArgumentException("알 수 없는 추가요금 항목입니다: $item")
-            return ManagementFeeExtraInput(type, quantity, unitPrice, nights, memo)
+            return ManagementFeeExtraInput(type, quantity, unitPrice, nights, memo, settleTo)
         }
     }
 }

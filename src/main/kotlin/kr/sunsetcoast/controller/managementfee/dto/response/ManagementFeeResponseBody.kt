@@ -50,11 +50,13 @@ data class ManagementFeeResponseBody(
     val overrideReason: String?,
     @field:Schema(description = "관리비 (수정 금액이 있으면 수정 금액). 추가요금 제외", example = "30000")
     val amount: BigDecimal,
-    @field:Schema(description = "관리비와 함께 현장에 넘겨 줄 추가요금")
+    @field:Schema(description = "손님에게 숙박비와 함께 받은 추가요금 (settleTo로 현장 몫·우리 몫 구분)")
     val extras: List<Extra>,
-    @field:Schema(description = "추가요금 합계", example = "70000")
+    @field:Schema(description = "현장에 넘겨 줄 추가요금 합계 (settleTo=SITE)", example = "70000")
     val extraAmount: BigDecimal,
-    @field:Schema(description = "현장에 이체할 금액 = 관리비 + 추가요금. 입금 완료·확인은 이 금액 기준", example = "100000")
+    @field:Schema(description = "우리 몫 추가요금 합계 (settleTo=US). 매출에 포함, 지급액에는 빠짐", example = "0")
+    val ourExtraAmount: BigDecimal,
+    @field:Schema(description = "현장에 이체할 금액 = 관리비 + 현장 몫 추가요금. 입금 완료·확인은 이 금액 기준", example = "100000")
     val payableAmount: BigDecimal,
     @field:Schema(description = "이 객실의 매출 (판매가 합계, 취소수수료 포함). 관리비 화면에서만, 모르면 null", nullable = true, example = "180000")
     val grossAmount: BigDecimal?,
@@ -98,6 +100,7 @@ data class ManagementFeeResponseBody(
     data class Extra(
         @field:Schema(description = "추가요금 ID", example = "3") val id: Long,
         @field:Schema(description = "BBQ: 바베큐, EXTRA_PERSON: 추가인원(1박 1인당), OTHER: 기타", example = "EXTRA_PERSON") val item: String,
+        @field:Schema(description = "정산 대상. SITE: 현장 사장님, US: 우리", allowableValues = ["SITE", "US"], example = "SITE") val settleTo: String,
         @field:Schema(example = "20000") val unitPrice: BigDecimal,
         @field:Schema(description = "수량 (추가인원은 인원)", example = "2") val quantity: Int,
         @field:Schema(description = "박수 (1박 단위 요금만)", nullable = true, example = "1") val nights: Int?,
@@ -105,7 +108,7 @@ data class ManagementFeeResponseBody(
         @field:Schema(nullable = true) val memo: String?,
     ) {
         companion object {
-            fun from(e: ManagementFeeExtraEntity) = Extra(e.id!!, e.item.name, e.unitPrice, e.quantity, e.nights, e.amount, e.memo)
+            fun from(e: ManagementFeeExtraEntity) = Extra(e.id!!, e.item.name, e.settleTo.name, e.unitPrice, e.quantity, e.nights, e.amount, e.memo)
         }
     }
 
@@ -132,6 +135,7 @@ data class ManagementFeeResponseBody(
             amount = entity.amount,
             extras = entity.extras.sortedBy { it.id }.map { Extra.from(it) },
             extraAmount = entity.extraAmount,
+            ourExtraAmount = entity.ourExtraAmount,
             payableAmount = entity.payableAmount,
             grossAmount = revenue?.gross,
             netAmount = revenue?.net,

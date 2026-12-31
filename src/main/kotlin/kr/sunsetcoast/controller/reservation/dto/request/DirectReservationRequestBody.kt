@@ -1,6 +1,7 @@
 package kr.sunsetcoast.controller.reservation.dto.request
 
 import io.swagger.v3.oas.annotations.media.Schema
+import kr.sunsetcoast.controller.managementfee.dto.request.ManagementFeeExtrasRequestBody
 import kr.sunsetcoast.domain.reservation.service.DirectReservationService
 import kr.sunsetcoast.domain.reservation.vo.PaymentMethod
 import kr.sunsetcoast.domain.reservation.vo.SalesChannel
@@ -25,6 +26,8 @@ data class DirectReservationRequestBody(
     val nightlyPrices: List<NightlyPrice>,
     @field:Schema(description = "할인 (우리 부담, 예약 전체)", example = "20000")
     val discount: BigDecimal = BigDecimal.ZERO,
+    @field:Schema(description = "수수료 (카드 수수료, 다른 플랫폼 수수료 등. 예약 전체). 정산금액 = 매출 - 할인 - 수수료", example = "5000")
+    val commission: BigDecimal = BigDecimal.ZERO,
     @field:Schema(description = "결제수단", nullable = true, allowableValues = ["BANK_TRANSFER", "CARD", "CASH", "OTHER"])
     val paymentMethod: PaymentMethod? = null,
     @field:Schema(description = "입금 완료 여부", example = "false")
@@ -38,7 +41,19 @@ data class DirectReservationRequestBody(
         nullable = true,
     )
     val managementFees: List<ManagementFee>? = null,
+    @field:Schema(
+        description = "숙박비와 함께 받은 추가요금 (객실별). 보낸 목록으로 통째로 바꾼다 (빈 목록이면 모두 지움, 생략하면 그대로). " +
+            "현장 몫(SITE)은 관리비와 같이 현장에 이체하고, 우리 몫(US)은 매출에 더한다",
+        nullable = true,
+    )
+    val extras: List<RoomExtras>? = null,
 ) {
+    @Schema(name = "DirectReservationRoomExtras")
+    data class RoomExtras(
+        val roomId: Long,
+        val items: List<ManagementFeeExtrasRequestBody.Extra>,
+    )
+
     @Schema(name = "DirectReservationManagementFee")
     data class ManagementFee(
         val roomId: Long,
@@ -64,10 +79,12 @@ data class DirectReservationRequestBody(
         salesChannel = salesChannel,
         nightlyPrices = nightlyPrices.map { DirectReservationService.RoomNightPrice(it.roomId, it.date, it.amount) },
         discount = discount,
+        commission = commission,
         paymentMethod = paymentMethod,
         paid = paid,
         memo = memo,
         allowOverlap = allowOverlap,
         managementFees = managementFees?.associate { it.roomId to it.amount },
+        extras = extras?.groupBy({ it.roomId }, { it.items })?.mapValues { (_, lists) -> lists.flatten().map { it.toInput() } },
     )
 }

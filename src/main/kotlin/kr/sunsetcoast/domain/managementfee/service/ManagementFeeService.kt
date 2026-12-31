@@ -77,9 +77,9 @@ class ManagementFeeService(
                 roomCount[reservation.id] == 1 -> FeeRevenue(reservation.grossAmount, reservation.netAmount)
                 else -> null
             }
-            // 현장 객실 변경 차액은 우리 계좌로 받은 매출 (플랫폼 수수료 없음)
-            val difference = fee.roomChangeDifference ?: BigDecimal.ZERO
-            revenue?.let { fee.id!! to FeeRevenue(it.gross + difference, it.net + difference) }
+            // 현장 객실 변경 차액과 우리 몫 추가요금은 우리 계좌로 받은 매출 (플랫폼 수수료 없음)
+            val added = (fee.roomChangeDifference ?: BigDecimal.ZERO) + fee.ourExtraAmount
+            revenue?.let { fee.id!! to FeeRevenue(it.gross + added, it.net + added) }
         }.toMap()
     }
 
@@ -103,14 +103,14 @@ class ManagementFeeService(
         return fee
     }
 
-    /** 추가요금을 통째로 바꾼다. 빈 목록이면 모두 지운다. 입금 완료된 관리비는 바꿀 수 없다 */
+    /** 추가요금을 통째로 바꾼다. 빈 목록이면 모두 지운다. 입금 완료된 관리비는 현장 몫을 바꿀 수 없다 */
     @Transactional
     fun replaceExtras(feeId: Long, inputs: List<ManagementFeeExtraInput>): ManagementFeeEntity {
         val fee = managementFeeRepository.findById(feeId)
             .orElseThrow { IllegalArgumentException("관리비를 찾을 수 없습니다: $feeId") }
         fee.replaceExtras(inputs)
         managementFeeRepository.flush()
-        logger.info { "management fee extras replaced id=$feeId extras=${inputs.size} total=${fee.extraAmount}" }
+        logger.info { "management fee extras replaced id=$feeId extras=${inputs.size} site=${fee.extraAmount} ours=${fee.ourExtraAmount}" }
         return fee
     }
 
